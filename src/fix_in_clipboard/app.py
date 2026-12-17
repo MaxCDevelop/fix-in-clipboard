@@ -16,6 +16,7 @@ from fix_in_clipboard import config as configuration
 from fix_in_clipboard.clipboard import Clipboard, Empty, Image, Text, Unavailable
 from fix_in_clipboard.notifier import Notifier
 from fix_in_clipboard.providers import GROUND_RULES, ProviderError, client_for
+from fix_in_clipboard.reply_check import NothingToChange, Unusable, check
 
 # Exit codes.
 OK = 0
@@ -92,7 +93,13 @@ def _run(prompt_name: str, environment: Environment) -> int:
     except ProviderError as e:
         raise _fail("Run failed", str(e)) from None
 
-    if not environment.clipboard.write(reply):
+    outcome = check(text, reply)
+    if isinstance(outcome, NothingToChange):
+        raise _Stop(OK, "Nothing to change", "The clipboard text was left as it was.")
+    if isinstance(outcome, Unusable):
+        raise _fail("Run failed", f"unusable reply: {outcome.reason}")
+
+    if not environment.clipboard.write(outcome.reply):
         raise _fail("Run failed", "could not write the clipboard; it was left as it was")
     if cfg.notify_on_success:
         _notify(environment, "Clipboard ready", "Paste to insert the rewrite.")
