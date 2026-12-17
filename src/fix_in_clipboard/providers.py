@@ -26,9 +26,12 @@ GROUND_RULES = (
 )
 
 
+ANTHROPIC_VERSION = "2026-10-21"
+
+
 @dataclass(frozen=True)
 class ProviderError(Exception):
-    kind: str  # timeout, auth, rate_limit, server, http, unreachable, malformed, truncated
+    kind: str  # timeout, auth, rate_limit, server, http, unreachable, malformed, truncated, refusal
     message: str
 
     def __str__(self) -> str:
@@ -53,6 +56,8 @@ def client_for(provider: ProviderConfig) -> Rewrite:
 
     Raises ProviderError when no usable reply arrives.
     """
+    if provider.kind == "anthropic":
+        return lambda i, g, t, timeout: _anthropic(provider, i, g, t, timeout)
     return lambda i, g, t, timeout: _openai_compatible(provider, i, g, t, timeout)
 
 
@@ -84,6 +89,30 @@ def _openai_compatible(
     if not isinstance(content, str):
         raise ProviderError("malformed", "the Provider sent a reply without text")
     return content
+
+
+def _anthropic(
+    provider: ProviderConfig, instruction: str, ground_rules: str, text: str, timeout: float
+) -> str:
+    body = {
+        "model": provider.model,
+        "max_tokens": 16000,
+        "system": ground_rules,
+        "messages": [{"role": "user", "content": user_message(instruction, text)}],
+    }
+    headers = {"x-api-key": provider.api_key, "anthropic-version": ANTHROPIC_VERSION}
+    data = _post(provider.base_url.rstrip("/") + "/v1/messages", body, headers, timeout)
+    try:
+        stop_reason = data.get("stop_reason")
+        blocks = data["content"]
+        reply = "".join(b["text"] for b in blocks if b.get("type") == "text")
+    except (AttributeError, KeyError, TypeError):
+        raise ProviderError("malformed", "the Provider sent a reply without text") from None
+    if stop_reason == "max_tokens":
+        raise ProviderError("truncated", "the reply was cut off at the Model's length limit")
+    if stop_reason == "refusal":
+        raise ProviderError("refusal", "the Model declined to rewrite this text")
+    return reply
 
 
 def _post(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float) -> Any:

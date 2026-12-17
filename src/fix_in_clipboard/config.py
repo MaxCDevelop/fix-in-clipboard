@@ -40,7 +40,7 @@ api_key_env = "OPENAI_API_KEY"
 # For Anthropic, replace the table above with:
 # [provider]
 # kind = "anthropic"
-# model = "claude-haiku-5-5"
+# model = "claude-opus-5-5"
 # api_key_env = "ANTHROPIC_API_KEY"
 
 # Prompts: one table per Prompt. The name after "prompts." is what you pass to
@@ -79,7 +79,7 @@ class Config:
     notify_on_success: bool
 
 
-PROVIDER_KINDS = ("openai-compatible",)
+PROVIDER_KINDS = ("openai-compatible", "anthropic")
 DEFAULT_BASE_URLS = {"anthropic": "https://api.anthropic.com"}
 
 

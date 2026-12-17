@@ -86,7 +86,7 @@ class FakeServer:
                 length = int(self.headers.get("Content-Length", 0))
                 raw = self.rfile.read(length)
                 server.requests.append(
-                    {"path": self.path, "headers": dict(self.headers), "json": json.loads(raw)}
+                    {"path": self.path, "headers": self.headers, "json": json.loads(raw)}
                 )
                 reply = server.replies.pop(0) if len(server.replies) > 1 else server.replies[0]
                 if reply.delay:
