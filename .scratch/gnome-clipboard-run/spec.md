@@ -1,6 +1,6 @@
 # Spec: Run and Undo on GNOME
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
