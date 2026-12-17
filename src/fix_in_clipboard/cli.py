@@ -23,6 +23,7 @@ def runtime_dir(env: dict[str, str]) -> Path | None:
 
 def environment() -> app.Environment:
     from fix_in_clipboard.gnome_clipboard import GnomeClipboard
+    from fix_in_clipboard.notifier import DesktopNotifier
 
     env = dict(os.environ)
     return app.Environment(
@@ -30,7 +31,7 @@ def environment() -> app.Environment:
         runtime_dir=runtime_dir(env),
         env=env,
         clipboard=GnomeClipboard(),
-        notifier=None,
+        notifier=DesktopNotifier(),
         stderr=sys.stderr,
     )
 

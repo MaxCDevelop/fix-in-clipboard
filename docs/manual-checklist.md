@@ -14,3 +14,15 @@ executable). Have a native Wayland app (GNOME Text Editor) and an Xwayland app
       Wayland app: the rewrite is pasted.
 - [ ] Same, pasting into the Xwayland app.
 - [ ] Copy text with umlauts, emoji and line breaks: the rewrite keeps them.
+
+## Refusals and failures
+
+- [ ] Clear the clipboard (for example log in fresh), press the Shortcut: a
+      "clipboard is empty" notification; nothing is sent.
+- [ ] Copy an image (Screenshot tool, "copy to clipboard"), press the Shortcut:
+      an "image" notification; the image still pastes afterwards.
+- [ ] Disable Xwayland (`gsettings set org.gnome.mutter experimental-features
+      "['autoclose-xwayland']"` is not enough; use a session with Xwayland
+      turned off), press the Shortcut: a "Clipboard unavailable" notification
+      naming Xwayland; exit code 1.
+- [ ] Set `notify_on_success = true`: a successful Run shows "Clipboard ready".

@@ -2,6 +2,8 @@
 
 The CLI subcommands call these with real dependencies; tests call them with an
 in-memory clipboard and a recording notifier.
+
+Clipboard text and replies are never written to stderr or notifications.
 """
 
 from __future__ import annotations
@@ -11,11 +13,14 @@ from pathlib import Path
 from typing import Mapping, TextIO
 
 from fix_in_clipboard import config as configuration
-from fix_in_clipboard.clipboard import Clipboard, Text
+from fix_in_clipboard.clipboard import Clipboard, Empty, Image, Text, Unavailable
+from fix_in_clipboard.notifier import Notifier
 from fix_in_clipboard.providers import GROUND_RULES, ProviderError, client_for
 
+# Exit codes.
 OK = 0
 FAILURE = 1
+REFUSED = 2
 
 
 @dataclass
@@ -24,36 +29,95 @@ class Environment:
     runtime_dir: Path | None
     env: Mapping[str, str]
     clipboard: Clipboard
-    notifier: object
+    notifier: Notifier
     stderr: TextIO
+
+
+class _Stop(Exception):
+    """Ends a Run or Undo early: a Refusal, a Failure or "nothing to change"."""
+
+    def __init__(self, code: int, summary: str, detail: str = "") -> None:
+        super().__init__(summary)
+        self.code = code
+        self.summary = summary
+        self.detail = detail
+
+
+def _refuse(summary: str, detail: str = "") -> _Stop:
+    return _Stop(REFUSED, summary, detail)
+
+
+def _fail(summary: str, detail: str = "") -> _Stop:
+    return _Stop(FAILURE, summary, detail)
+
+
+def _notify(environment: Environment, summary: str, detail: str = "") -> None:
+    try:
+        environment.notifier.notify(summary, detail)
+    except Exception as e:  # A notification failure never fails a Run or Undo.
+        print(f"fix-in-clipboard: could not show a notification: {e}", file=environment.stderr)
+
+
+def _report(environment: Environment, stop: _Stop) -> int:
+    message = f"{stop.summary}: {stop.detail}" if stop.detail else stop.summary
+    if stop.code != OK:
+        print(f"fix-in-clipboard: {message}", file=environment.stderr)
+    _notify(environment, stop.summary, stop.detail)
+    return stop.code
 
 
 def run(prompt_name: str, environment: Environment) -> int:
     """One Run of the named Prompt. Returns the process exit code."""
-    out = environment.stderr
     try:
-        cfg = configuration.load(environment.config_dir, environment.env)
-    except configuration.ConfigError as e:
-        print(f"fix-in-clipboard: configuration error: {e}", file=out)
-        return FAILURE
+        return _run(prompt_name, environment)
+    except _Stop as stop:
+        return _report(environment, stop)
+
+
+def _run(prompt_name: str, environment: Environment) -> int:
+    cfg = _load_config(environment)
     instruction = cfg.prompts.get(prompt_name)
     if instruction is None:
-        print(f"fix-in-clipboard: unknown Prompt {prompt_name!r}", file=out)
-        return FAILURE
+        known = ", ".join(sorted(cfg.prompts)) or "none"
+        raise _fail(
+            "Configuration error",
+            f"prompts.{prompt_name}: unknown Prompt (configured: {known})",
+        )
 
-    clip = environment.clipboard.read()
-    if not isinstance(clip, Text) or not clip.text:
-        print("fix-in-clipboard: the clipboard holds no text", file=out)
-        return FAILURE
+    text = _read_text(environment, cfg.max_chars)
 
     rewrite = client_for(cfg.provider)
     try:
-        reply = rewrite(instruction, GROUND_RULES, clip.text, cfg.timeout)
+        reply = rewrite(instruction, GROUND_RULES, text, cfg.timeout)
     except ProviderError as e:
-        print(f"fix-in-clipboard: {e}", file=out)
-        return FAILURE
+        raise _fail("Run failed", str(e)) from None
 
     if not environment.clipboard.write(reply):
-        print("fix-in-clipboard: could not write the clipboard", file=out)
-        return FAILURE
+        raise _fail("Run failed", "could not write the clipboard; it was left as it was")
+    if cfg.notify_on_success:
+        _notify(environment, "Clipboard ready", "Paste to insert the rewrite.")
     return OK
+
+
+def _load_config(environment: Environment) -> configuration.Config:
+    try:
+        return configuration.load(environment.config_dir, environment.env)
+    except configuration.ConfigError as e:
+        raise _fail("Configuration error", str(e)) from None
+
+
+def _read_text(environment: Environment, max_chars: int) -> str:
+    clip = environment.clipboard.read()
+    if isinstance(clip, Unavailable):
+        raise _fail("Clipboard unavailable", clip.reason)
+    if isinstance(clip, Image):
+        raise _refuse("Refused: the clipboard holds an image", "Copy text and try again.")
+    if isinstance(clip, Empty) or not clip.text:
+        raise _refuse("Refused: the clipboard is empty", "Copy text and try again.")
+    assert isinstance(clip, Text)
+    if len(clip.text) > max_chars:
+        raise _refuse(
+            "Refused: the clipboard text is too long",
+            f"{len(clip.text)} characters; the limit is {max_chars} (max_chars).",
+        )
+    return clip.text
