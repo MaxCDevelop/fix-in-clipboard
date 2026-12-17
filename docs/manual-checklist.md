@@ -25,3 +25,14 @@ executable). Have a native Wayland app (GNOME Text Editor) and an Xwayland app
       a "Clipboard unavailable" notification naming Xwayland; exit code 1;
       clipboard unchanged. If you can, repeat in a session with Xwayland disabled.
 - [ ] Set `notify_on_success = true`: a successful Run shows "Clipboard ready".
+
+## Undo
+
+Bind `fix-in-clipboard undo` to its own Shortcut, and a second Prompt (for
+example `translate-en`) to another.
+
+- [ ] Copy text, run "fix", then "translate-en". Press Undo and paste: the fixed
+      text. Press Undo again and paste: the text from before "fix". Press Undo a
+      third time: "Nothing to undo"; the clipboard is unchanged.
+- [ ] Run "fix", copy something else, press Undo: "Nothing to undo"; what you
+      copied is still in the clipboard.

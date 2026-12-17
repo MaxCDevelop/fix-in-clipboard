@@ -44,6 +44,7 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="rewrite the clipboard text with a Prompt (bind to a Shortcut)")
     run.add_argument("prompt", help="name of the Prompt, as in [prompts.<name>]")
+    sub.add_parser("undo", help="put back the text from before the newest Run (bind to a Shortcut)")
     return p
 
 
@@ -51,6 +52,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.command == "run":
         return app.run(args.prompt, environment())
+    if args.command == "undo":
+        return app.undo(environment())
     return 2
 
 

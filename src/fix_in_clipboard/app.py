@@ -15,6 +15,7 @@ from typing import Mapping, TextIO
 from fix_in_clipboard import config as configuration
 from fix_in_clipboard.clipboard import Clipboard, Empty, Image, Text, Unavailable
 from fix_in_clipboard.notifier import Notifier
+from fix_in_clipboard.originals import OriginalStore
 from fix_in_clipboard.providers import GROUND_RULES, ProviderError, client_for
 from fix_in_clipboard.reply_check import NothingToChange, Unusable, check
 
@@ -84,6 +85,7 @@ def _run(prompt_name: str, environment: Environment) -> int:
             "Configuration error",
             f"prompts.{prompt_name}: unknown Prompt (configured: {known})",
         )
+    originals = OriginalStore(_runtime_dir(environment))
 
     text = _read_text(environment, cfg.max_chars)
 
@@ -101,9 +103,58 @@ def _run(prompt_name: str, environment: Environment) -> int:
 
     if not environment.clipboard.write(outcome.reply):
         raise _fail("Run failed", "could not write the clipboard; it was left as it was")
+
+    # Originals chain only while the clipboard still holds the newest reply.
+    newest = originals.newest()
+    if newest is None or newest.reply != text:
+        originals.clear()
+    originals.push(text, outcome.reply)
+
     if cfg.notify_on_success:
         _notify(environment, "Clipboard ready", "Paste to insert the rewrite.")
     return OK
+
+
+def undo(environment: Environment) -> int:
+    """Put the newest Original back. Returns the process exit code."""
+    try:
+        return _undo(environment)
+    except _Stop as stop:
+        return _report(environment, stop)
+
+
+def _undo(environment: Environment) -> int:
+    # Undo needs no Provider, so a broken configuration doesn't block it.
+    try:
+        notify_on_success = configuration.load(
+            environment.config_dir, environment.env
+        ).notify_on_success
+    except configuration.ConfigError:
+        notify_on_success = False
+    originals = OriginalStore(_runtime_dir(environment))
+
+    clip = environment.clipboard.read()
+    if isinstance(clip, Unavailable):
+        raise _fail("Clipboard unavailable", clip.reason)
+    newest = originals.newest()
+    if newest is None or not isinstance(clip, Text) or clip.text != newest.reply:
+        # The user copied something else since the newest Run: those
+        # Originals no longer belong to what is in the clipboard.
+        originals.clear()
+        raise _refuse("Nothing to undo", "The clipboard doesn't hold the result of a Run.")
+
+    if not environment.clipboard.write(newest.original):
+        raise _fail("Undo failed", "could not write the clipboard; it was left as it was")
+    originals.pop()
+    if notify_on_success:
+        _notify(environment, "Undone", "The clipboard holds the text from before the Run.")
+    return OK
+
+
+def _runtime_dir(environment: Environment) -> Path:
+    if environment.runtime_dir is None:
+        raise _fail("Setup error", "XDG_RUNTIME_DIR is not set; it is needed for Undo")
+    return environment.runtime_dir
 
 
 def _load_config(environment: Environment) -> configuration.Config:
