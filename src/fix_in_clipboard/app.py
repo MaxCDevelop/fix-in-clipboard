@@ -8,6 +8,7 @@ Clipboard text and replies are never written to stderr or notifications.
 
 from __future__ import annotations
 
+import shlex
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -166,6 +167,64 @@ def _undo_locked(
     if notify_on_success:
         _notify(environment, "Undone", "The clipboard holds the text from before the Run.")
     return OK
+
+
+def list_config(environment: Environment, out: TextIO) -> int:
+    """Print the Prompts and the Provider with its Model. Never prints a key."""
+    try:
+        cfg = configuration.load(environment.config_dir, environment.env)
+    except configuration.ConfigError as e:
+        print(f"fix-in-clipboard: configuration error: {e}", file=environment.stderr)
+        return FAILURE
+    p = cfg.provider
+    print(f"Configuration: {configuration.config_path(environment.config_dir)}", file=out)
+    print(f"Provider: {p.kind} at {p.base_url}", file=out)
+    print(f"Model:    {p.model}", file=out)
+    print(f"API key:  from {p.api_key_source}", file=out)
+    print(f"Timeout: {cfg.timeout:g} s; size limit: {cfg.max_chars} characters; "
+          f"success notification: {'on' if cfg.notify_on_success else 'off'}", file=out)
+    print("Prompts:" if cfg.prompts else "Prompts: none", file=out)
+    for name, instruction in cfg.prompts.items():
+        print(f"  {name}: {instruction}", file=out)
+    return OK
+
+
+def shortcuts(environment: Environment, out: TextIO, command: str) -> int:
+    """Print the command line to bind for each Prompt and for Undo.
+
+    `command` starts each line and must already be quoted for a command line.
+    """
+    try:
+        cfg = configuration.load(environment.config_dir, environment.env)
+    except configuration.ConfigError as e:
+        print(f"fix-in-clipboard: configuration error: {e}", file=environment.stderr)
+        return FAILURE
+    bindings = [(f"fix-in-clipboard {name}", f"{command} run {shlex.quote(name)}")
+                for name in cfg.prompts]
+    bindings.append(("fix-in-clipboard undo", f"{command} undo"))
+    print(SHORTCUT_STEPS, file=out)
+    width = max(len(name) for name, _ in bindings)
+    for name, line in bindings:
+        print(f"  {name:<{width}}  {line}", file=out)
+    print(SHORTCUT_NOTES, file=out)
+    return OK
+
+
+SHORTCUT_STEPS = """\
+Bind each command below to a GNOME custom Shortcut:
+
+  1. Open Settings > Keyboard > View and Customise Shortcuts > Custom Shortcuts.
+  2. Click "+" (Add Shortcut). Name: as below. Command: as below, exactly.
+  3. Click "Set Shortcut..." and press the key combination.
+
+Name and command:
+"""
+
+SHORTCUT_NOTES = """
+Shortcuts don't read your shell's startup files. If the API key comes from
+api_key_env, set that variable where the desktop session sees it, for example
+in ~/.config/environment.d/fix-in-clipboard.conf (log out and in again after).
+Nothing is changed in GNOME by this command; it only prints."""
 
 
 @contextmanager

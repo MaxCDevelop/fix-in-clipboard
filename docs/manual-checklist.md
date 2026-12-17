@@ -36,3 +36,18 @@ example `translate-en`) to another.
       third time: "Nothing to undo"; the clipboard is unchanged.
 - [ ] Run "fix", copy something else, press Undo: "Nothing to undo"; what you
       copied is still in the clipboard.
+
+## Setup
+
+- [ ] `fix-in-clipboard shortcuts` prints an absolute command per Prompt and for
+      Undo; binding them as printed works.
+- [ ] With `api_key_env` set in `~/.config/environment.d/` (after logging in
+      again), a Run from a Shortcut finds the key.
+- [ ] Break the configuration (for example remove `model`): a Run from a
+      Shortcut notifies "Configuration error" naming `provider.model`.
+
+## One process at a time
+
+- [ ] Point `base_url` at a slow endpoint (or set `timeout = 30` against a
+      stalled one), press the Run Shortcut twice quickly: the second press
+      notifies "Refused: busy".

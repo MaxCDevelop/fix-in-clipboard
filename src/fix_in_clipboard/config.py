@@ -68,6 +68,9 @@ class ProviderConfig:
     base_url: str
     model: str
     api_key: str
+    api_key_source: str  # where the key came from, safe to show; never the key
+
+
 
 
 @dataclass(frozen=True)
@@ -108,7 +111,19 @@ def load(config_dir: Path, env: Mapping[str, str]) -> Config:
     return _validate(data, env)
 
 
+TOP_LEVEL_KEYS = {"timeout", "max_chars", "notify_on_success", "provider", "prompts"}
+PROVIDER_KEYS = {"kind", "base_url", "model", "api_key", "api_key_env"}
+
+
+def _reject_unknown(table: dict[str, Any], known: set[str], where: str) -> None:
+    unknown = sorted(set(table) - known)
+    if unknown:
+        key = f"{where}.{unknown[0]}" if where else unknown[0]
+        raise ConfigError(f"{key}: unknown key (known: {', '.join(sorted(known))})")
+
+
 def _validate(data: dict[str, Any], env: Mapping[str, str]) -> Config:
+    _reject_unknown(data, TOP_LEVEL_KEYS, "")
     timeout = _number(data, "timeout", 30)
     if timeout <= 0:
         raise ConfigError("timeout: must be greater than 0")
@@ -150,6 +165,7 @@ def _provider(data: dict[str, Any], env: Mapping[str, str]) -> ProviderConfig:
         raise ConfigError("provider: missing [provider] table")
     if not isinstance(table, dict):
         raise ConfigError("provider: must be a table")
+    _reject_unknown(table, PROVIDER_KEYS, "provider")
     kind = _string(table, "kind", "provider")
     if kind not in PROVIDER_KINDS:
         raise ConfigError(
@@ -160,14 +176,17 @@ def _provider(data: dict[str, Any], env: Mapping[str, str]) -> ProviderConfig:
     else:
         base_url = _string(table, "base_url", "provider")
     model = _string(table, "model", "provider")
-    return ProviderConfig(kind=kind, base_url=base_url, model=model, api_key=_api_key(table, env))
+    api_key, source = _api_key(table, env)
+    return ProviderConfig(
+        kind=kind, base_url=base_url, model=model, api_key=api_key, api_key_source=source
+    )
 
 
-def _api_key(table: dict[str, Any], env: Mapping[str, str]) -> str:
+def _api_key(table: dict[str, Any], env: Mapping[str, str]) -> tuple[str, str]:
     if "api_key" in table and "api_key_env" in table:
         raise ConfigError("provider.api_key: set either api_key or api_key_env, not both")
     if "api_key" in table:
-        return _string(table, "api_key", "provider")
+        return _string(table, "api_key", "provider"), "api_key in the configuration file"
     if "api_key_env" in table:
         name = _string(table, "api_key_env", "provider")
         key = env.get(name, "")
@@ -175,7 +194,7 @@ def _api_key(table: dict[str, Any], env: Mapping[str, str]) -> str:
             raise ConfigError(
                 f"provider.api_key_env: environment variable {name} is not set or empty"
             )
-        return key
+        return key, f"environment variable {name}"
     raise ConfigError("provider.api_key: missing (set api_key or api_key_env)")
 
 
