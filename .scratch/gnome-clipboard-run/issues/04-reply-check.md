@@ -6,12 +6,16 @@ See spec: user stories 2, 5, 21; Implementation Decisions: Reply check, Run sequ
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Reply check is a pure function `(text, reply) -> Usable | NothingToChange | Unusable(reason)` with no I/O and no LLM call
-- [ ] Equal after trimming leading/trailing whitespace on both → "nothing to change" notification, exit 0, clipboard untouched
-- [ ] Empty or whitespace-only reply → **Failure**
-- [ ] Commentary → **Failure**: a whole-reply code fence or quotes the clipboard text didn't have; a preamble first line ("Here's the corrected text:", "Hier ist der korrigierte Text:"); a sign-off last line ("Let me know if…")
-- [ ] A **Usable** reply is written as-is, never trimmed or edited
-- [ ] Table test covers German and English preambles and sign-offs, fences, quotes, and legitimate texts that start with "Here" or end with a colon (must stay **Usable**)
-- [ ] Entry-point tests via the fake HTTP server: unchanged reply and commentary-wrapped reply
+- [x] Reply check is a pure function `(text, reply) -> Usable | NothingToChange | Unusable(reason)` with no I/O and no LLM call
+- [x] Equal after trimming leading/trailing whitespace on both → "nothing to change" notification, exit 0, clipboard untouched
+- [x] Empty or whitespace-only reply → **Failure**
+- [x] Commentary → **Failure**: a whole-reply code fence or quotes the clipboard text didn't have; a preamble first line ("Here's the corrected text:", "Hier ist der korrigierte Text:"); a sign-off last line ("Let me know if…")
+- [x] A **Usable** reply is written as-is, never trimmed or edited
+- [x] Table test covers German and English preambles and sign-offs, fences, quotes, and legitimate texts that start with "Here" or end with a colon (must stay **Usable**)
+- [x] Entry-point tests via the fake HTTP server: unchanged reply and commentary-wrapped reply
+
+## Comments
+
+- 2026-12-17: Implemented in commit 7e8dffe; acceptance tests pass. Marked resolved.

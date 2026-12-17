@@ -6,9 +6,13 @@ See spec: user story 24; Implementation Decisions: Lock.
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Per-user lock in the session runtime location, taken after configuration is loaded and before the clipboard is read
-- [ ] Test: with the lock held, a **Run** is a **Refusal** (notification, exit 2, clipboard and **Originals** untouched)
-- [ ] Test: with the lock held, an **Undo** is a **Refusal**
-- [ ] Test: a lock left by a killed process does not block the next **Run**
+- [x] Per-user lock in the session runtime location, taken after configuration is loaded and before the clipboard is read
+- [x] Test: with the lock held, a **Run** is a **Refusal** (notification, exit 2, clipboard and **Originals** untouched)
+- [x] Test: with the lock held, an **Undo** is a **Refusal**
+- [x] Test: a lock left by a killed process does not block the next **Run**
+
+## Comments
+
+- 2026-12-17: Implemented in commit 93b523c; acceptance tests pass. Marked resolved.
