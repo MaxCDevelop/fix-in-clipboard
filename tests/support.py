@@ -206,3 +206,18 @@ def with_server(test: Any, *replies: Reply) -> FakeServer:
 
 
 Factory = Callable[..., Any]
+
+
+def fake_secret_tool(test: Any, ws: Any, key: str | None, status: int = 0) -> None:
+    """Put a `secret-tool` on the Workspace's PATH that prints `key` and exits with `status`."""
+    import os
+    import sys
+
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    script = Path(folder.name) / "secret-tool"
+    body = f"import sys\nprint({key!r}, end='')\nsys.exit({status})\n" if key is not None \
+        else f"import sys\nsys.exit({status})\n"
+    script.write_text(f"#!{sys.executable}\n{body}")
+    script.chmod(0o755)
+    ws.env["PATH"] = folder.name + os.pathsep + os.environ.get("PATH", "")

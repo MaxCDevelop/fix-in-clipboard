@@ -166,8 +166,14 @@ def _undo_locked(environment: Environment, originals: OriginalStore) -> int:
     return OK
 
 
-def list_config(environment: Environment, out: TextIO) -> int:
-    """Print the Prompts and the Provider with its Model. Never prints a key."""
+def list_config(environment: Environment, out: TextIO, gtk_problem: str | None = None) -> int:
+    """Print the Prompts and the Provider with its Model. Never prints a key.
+
+    `gtk_problem` is why the clipboard can't be reached, if it can't: a Run
+    would fail, so `list` fails too and says how to fix it.
+    """
+    if gtk_problem is not None:
+        print(f"fix-in-clipboard: setup error: {gtk_problem}", file=environment.stderr)
     cfg = _load_config_for_terminal(environment)
     if cfg is None:
         return FAILURE
@@ -181,7 +187,7 @@ def list_config(environment: Environment, out: TextIO) -> int:
     print("Prompts:" if cfg.prompts else "Prompts: none", file=out)
     for name, instruction in cfg.prompts.items():
         print(f"  {name}: {instruction}", file=out)
-    return OK
+    return OK if gtk_problem is None else FAILURE
 
 
 def shortcuts(environment: Environment, out: TextIO, command: str) -> int:
@@ -199,6 +205,8 @@ def shortcuts(environment: Environment, out: TextIO, command: str) -> int:
     width = max(len(name) for name, _ in bindings)
     for name, line in bindings:
         print(f"  {name:<{width}}  {line}", file=out)
+    if cfg.provider.api_key_from == "env":
+        print(SHORTCUT_ENV_WARNING, file=out)
     print(SHORTCUT_NOTES, file=out)
     return OK
 
@@ -221,10 +229,14 @@ Bind each command below to a GNOME custom Shortcut:
 Name and command:
 """
 
+SHORTCUT_ENV_WARNING = """
+Warning: the API key comes from api_key_env. Shortcuts don't read your shell's
+startup files (~/.bashrc, ~/.zshrc, ~/.zshenv), so a variable set there works
+in this terminal but not from a Shortcut. Use api_key_command instead (see
+config.toml), or set the variable in ~/.config/environment.d/ and log out and
+in again."""
+
 SHORTCUT_NOTES = """
-Shortcuts don't read your shell's startup files. If the API key comes from
-api_key_env, set that variable where the desktop session sees it, for example
-in ~/.config/environment.d/fix-in-clipboard.conf (log out and in again after).
 Nothing is changed in GNOME by this command; it only prints."""
 
 

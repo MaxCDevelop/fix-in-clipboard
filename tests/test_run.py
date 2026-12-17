@@ -2,7 +2,7 @@ import unittest
 
 from fix_in_clipboard import app, config
 from fix_in_clipboard.providers import GROUND_RULES
-from tests.support import openai_config, openai_reply, with_server, with_workspace
+from tests.support import fake_secret_tool, openai_config, openai_reply, with_server, with_workspace
 
 
 class RunTest(unittest.TestCase):
@@ -63,7 +63,7 @@ class RunTest(unittest.TestCase):
 class DefaultConfigurationTest(unittest.TestCase):
     def test_first_use_creates_commented_default_with_fix_prompt(self) -> None:
         ws = with_workspace(self, "text")
-        ws.env["OPENAI_API_KEY"] = "sk-from-env"
+        fake_secret_tool(self, ws, "sk-from-keyring")
 
         loaded = config.load(ws.config_dir, ws.env)
 
@@ -74,6 +74,8 @@ class DefaultConfigurationTest(unittest.TestCase):
         self.assertEqual(loaded.timeout, 30)
         self.assertEqual(loaded.max_chars, 20000)
         self.assertFalse(loaded.notify_on_success)
+        self.assertEqual(loaded.provider.api_key, "sk-from-keyring")
+        self.assertEqual(loaded.provider.api_key_from, "command")
 
     def test_existing_configuration_is_not_overwritten(self) -> None:
         ws = with_workspace(self)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,16 +33,26 @@ notify_on_success = false
 kind = "openai-compatible"
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
-# Name the environment variable that holds the API key (recommended) ...
-api_key_env = "OPENAI_API_KEY"
-# ... or put the key here instead (not recommended: this file is plain text).
+# Where the API key comes from: set exactly one of the three below.
+#
+# 1. A command that prints the key (recommended). It runs without a shell, so
+#    it works from a Shortcut, which doesn't read ~/.bashrc or ~/.zshrc.
+#    Store the key in the GNOME keyring once with:
+#      secret-tool store --label="fix-in-clipboard" service fix-in-clipboard account api-key
+api_key_command = ["secret-tool", "lookup", "service", "fix-in-clipboard", "account", "api-key"]
+#
+# 2. An environment variable. A Shortcut only sees it if the desktop session
+#    has it (~/.config/environment.d/), not if your shell sets it.
+# api_key_env = "OPENAI_API_KEY"
+#
+# 3. The key itself (not recommended: this file is plain text).
 # api_key = "sk-..."
 
 # For Anthropic, replace the table above with:
 # [provider]
 # kind = "anthropic"
 # model = "claude-opus-5-5"
-# api_key_env = "ANTHROPIC_API_KEY"
+# api_key_command = ["secret-tool", "lookup", "service", "fix-in-clipboard", "account", "api-key"]
 
 # Prompts: one table per Prompt. The name after "prompts." is what you pass to
 # `fix-in-clipboard run <name>`. Each Prompt has only an instruction; the fixed
@@ -69,6 +80,7 @@ class ProviderConfig:
     model: str
     api_key: str
     api_key_source: str  # where the key came from, safe to show; never the key
+    api_key_from: str = "file"  # "file", "env" or "command"
 
 
 
@@ -112,7 +124,10 @@ def load(config_dir: Path, env: Mapping[str, str]) -> Config:
 
 
 TOP_LEVEL_KEYS = {"timeout", "max_chars", "notify_on_success", "provider", "prompts"}
-PROVIDER_KEYS = {"kind", "base_url", "model", "api_key", "api_key_env"}
+PROVIDER_KEYS = {"kind", "base_url", "model", "api_key", "api_key_env", "api_key_command"}
+KEY_SOURCES = ("api_key", "api_key_env", "api_key_command")
+# How long api_key_command may take: a locked keyring can ask to be unlocked.
+KEY_COMMAND_TIMEOUT = 60
 
 
 def _reject_unknown(table: dict[str, Any], known: set[str], where: str) -> None:
@@ -176,26 +191,81 @@ def _provider(data: dict[str, Any], env: Mapping[str, str]) -> ProviderConfig:
     else:
         base_url = _string(table, "base_url", "provider")
     model = _string(table, "model", "provider")
-    api_key, source = _api_key(table, env)
+    api_key, source, origin = _api_key(table, env)
     return ProviderConfig(
-        kind=kind, base_url=base_url, model=model, api_key=api_key, api_key_source=source
+        kind=kind,
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        api_key_source=source,
+        api_key_from=origin,
     )
 
 
-def _api_key(table: dict[str, Any], env: Mapping[str, str]) -> tuple[str, str]:
-    if "api_key" in table and "api_key_env" in table:
-        raise ConfigError("provider.api_key: set either api_key or api_key_env, not both")
+def _api_key(table: dict[str, Any], env: Mapping[str, str]) -> tuple[str, str, str]:
+    present = [key for key in KEY_SOURCES if key in table]
+    if len(present) > 1:
+        raise ConfigError(
+            f"provider.{present[0]}: set only one of {', '.join(KEY_SOURCES)}"
+            f" (found {', '.join(present)})"
+        )
     if "api_key" in table:
-        return _string(table, "api_key", "provider"), "api_key in the configuration file"
+        return _string(table, "api_key", "provider"), "api_key in the configuration file", "file"
     if "api_key_env" in table:
         name = _string(table, "api_key_env", "provider")
         key = env.get(name, "")
         if not key.strip():
             raise ConfigError(
                 f"provider.api_key_env: environment variable {name} is not set or empty"
+                " (a Shortcut doesn't see variables set in ~/.bashrc or ~/.zshrc;"
+                " api_key_command avoids that)"
             )
-        return key, f"environment variable {name}"
-    raise ConfigError("provider.api_key: missing (set api_key or api_key_env)")
+        return key, f"environment variable {name}", "env"
+    if "api_key_command" in table:
+        argv = table["api_key_command"]
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or not all(isinstance(a, str) and a for a in argv)
+        ):
+            raise ConfigError(
+                "provider.api_key_command: must be a list of strings,"
+                ' such as ["secret-tool", "lookup", "service", "fix-in-clipboard"]'
+            )
+        return _run_key_command(argv, env), f"command {argv[0]}", "command"
+    raise ConfigError("provider.api_key: missing (set api_key_command, api_key_env or api_key)")
+
+
+def _run_key_command(argv: list[str], env: Mapping[str, str]) -> str:
+    """Run api_key_command and return what it printed. Its output never goes in a message."""
+    where = f"provider.api_key_command: {argv[0]}"
+    try:
+        done = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=KEY_COMMAND_TIMEOUT,
+            env=dict(env),
+        )
+    except FileNotFoundError:
+        raise ConfigError(f"{where}: command not found") from None
+    except PermissionError:
+        raise ConfigError(f"{where}: not executable") from None
+    except subprocess.TimeoutExpired:
+        raise ConfigError(f"{where}: gave no key within {KEY_COMMAND_TIMEOUT} s") from None
+    except OSError as e:
+        raise ConfigError(f"{where}: cannot start: {e.strerror}") from None
+    if done.returncode != 0:
+        raise ConfigError(
+            f"{where}: exited with status {done.returncode} (is the key stored? see config.toml)"
+        )
+    key = done.stdout.strip()
+    if not key:
+        raise ConfigError(f"{where}: printed no key (is the key stored? see config.toml)")
+    if "\n" in key:
+        raise ConfigError(f"{where}: printed more than one line; it must print only the key")
+    return key
 
 
 def _prompts(data: dict[str, Any]) -> dict[str, str]:

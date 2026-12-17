@@ -23,6 +23,35 @@ AFTER_SERVED_MS = 10
 XWAYLAND_UNAVAILABLE = "Xwayland is not available (GTK could not open the X display)"
 
 
+def gtk_problem() -> str | None:
+    """Why GTK 3 for Python can't be loaded, with the fix; None if it can.
+
+    Doesn't open a display, so `list` can check it from any terminal.
+    """
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+    except (ImportError, ValueError) as e:
+        return f"GTK 3 for Python (PyGObject) can't be loaded: {e}. {gtk_fix()}"
+    return None
+
+
+def gtk_fix() -> str:
+    """The fix for a missing PyGObject, worded for the Python running now."""
+    import sys
+
+    python = f"Python {sys.version_info.major}.{sys.version_info.minor} ({sys.executable})"
+    return (
+        f"This runs on {python}. PyGObject comes from the system, so install it"
+        " with the system Python and system packages:"
+        " `sudo apt install python3-gi gir1.2-gtk-3.0`, then"
+        " `pipx uninstall fix-in-clipboard &&"
+        " pipx install --system-site-packages --python /usr/bin/python3 <source folder>`."
+    )
+
+
 class GnomeClipboard:
     def __init__(self) -> None:
         self._gtk: Any = None
@@ -43,7 +72,9 @@ class GnomeClipboard:
             gi.require_version("Gdk", "3.0")
             from gi.repository import Gdk, GLib, Gtk
         except (ImportError, ValueError) as e:
-            self._unavailable = Unavailable(f"GTK 3 (PyGObject) is not installed: {e}")
+            self._unavailable = Unavailable(
+                f"GTK 3 for Python (PyGObject) can't be loaded: {e}. {gtk_fix()}"
+            )
             return False
         ok = Gtk.init_check([])
         ok = ok[0] if isinstance(ok, tuple) else ok

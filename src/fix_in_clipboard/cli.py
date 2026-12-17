@@ -109,7 +109,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 pass
             return app.FAILURE
     if args.command == "list":
-        return app.list_config(terminal_environment(), sys.stdout)
+        from fix_in_clipboard.gnome_clipboard import gtk_problem
+
+        return app.list_config(terminal_environment(), sys.stdout, gtk_problem())
     if args.command == "shortcuts":
         return app.shortcuts(terminal_environment(), sys.stdout, executable())
     return 2
