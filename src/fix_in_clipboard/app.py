@@ -27,6 +27,10 @@ OK = 0
 FAILURE = 1
 REFUSED = 2
 
+# A failed write can't promise the clipboard is unchanged: on GNOME the
+# text may already have been offered and lost (see gnome_clipboard.py).
+WRITE_FAILED = "the clipboard write was not confirmed; paste to check what it holds"
+
 
 @dataclass
 class Environment:
@@ -114,13 +118,18 @@ def _run_locked(
         raise _fail("Run failed", f"unusable reply: {outcome.reason}")
 
     if not environment.clipboard.write(outcome.reply):
-        raise _fail("Run failed", "could not write the clipboard; it was left as it was")
+        raise _fail("Run failed", WRITE_FAILED)
 
     # Originals chain only while the clipboard still holds the newest reply.
-    newest = originals.newest()
-    if newest is None or newest.reply != text:
-        originals.clear()
-    originals.push(text, outcome.reply)
+    try:
+        newest = originals.newest()
+        if newest is None or newest.reply != text:
+            originals.clear()
+        originals.push(text, outcome.reply)
+    except OSError as e:
+        _notify(environment, "Clipboard ready, but Undo is not available",
+                f"Could not keep the Original: {e.strerror}")
+        return OK
 
     if cfg.notify_on_success:
         _notify(environment, "Clipboard ready", "Paste to insert the rewrite.")
@@ -136,24 +145,14 @@ def undo(environment: Environment) -> int:
 
 
 def _undo(environment: Environment) -> int:
-    # Undo needs no Provider, so a broken configuration doesn't block it.
-    try:
-        notify_on_success = configuration.load(
-            environment.config_dir, environment.env
-        ).notify_on_success
-    except configuration.ConfigError:
-        notify_on_success = False
+    # Undo needs no configuration: a broken Provider setup doesn't block it.
     runtime_dir = _runtime_dir(environment)
     with _exclusive(runtime_dir):
-        return _undo_locked(environment, OriginalStore(runtime_dir), notify_on_success)
+        return _undo_locked(environment, OriginalStore(runtime_dir))
 
 
-def _undo_locked(
-    environment: Environment, originals: OriginalStore, notify_on_success: bool
-) -> int:
-    clip = environment.clipboard.read()
-    if isinstance(clip, Unavailable):
-        raise _fail("Clipboard unavailable", clip.reason)
+def _undo_locked(environment: Environment, originals: OriginalStore) -> int:
+    clip = _read(environment)
     newest = originals.newest()
     if newest is None or not isinstance(clip, Text) or clip.text != newest.reply:
         # The user copied something else since the newest Run: those
@@ -162,25 +161,21 @@ def _undo_locked(
         raise _refuse("Nothing to undo", "The clipboard doesn't hold the result of a Run.")
 
     if not environment.clipboard.write(newest.original):
-        raise _fail("Undo failed", "could not write the clipboard; it was left as it was")
+        raise _fail("Undo failed", WRITE_FAILED)
     originals.pop()
-    if notify_on_success:
-        _notify(environment, "Undone", "The clipboard holds the text from before the Run.")
     return OK
 
 
 def list_config(environment: Environment, out: TextIO) -> int:
     """Print the Prompts and the Provider with its Model. Never prints a key."""
-    try:
-        cfg = configuration.load(environment.config_dir, environment.env)
-    except configuration.ConfigError as e:
-        print(f"fix-in-clipboard: configuration error: {e}", file=environment.stderr)
+    cfg = _load_config_for_terminal(environment)
+    if cfg is None:
         return FAILURE
-    p = cfg.provider
+    provider = cfg.provider
     print(f"Configuration: {configuration.config_path(environment.config_dir)}", file=out)
-    print(f"Provider: {p.kind} at {p.base_url}", file=out)
-    print(f"Model:    {p.model}", file=out)
-    print(f"API key:  from {p.api_key_source}", file=out)
+    print(f"Provider: {provider.kind} at {provider.base_url}", file=out)
+    print(f"Model:    {provider.model}", file=out)
+    print(f"API key:  from {provider.api_key_source}", file=out)
     print(f"Timeout: {cfg.timeout:g} s; size limit: {cfg.max_chars} characters; "
           f"success notification: {'on' if cfg.notify_on_success else 'off'}", file=out)
     print("Prompts:" if cfg.prompts else "Prompts: none", file=out)
@@ -194,10 +189,8 @@ def shortcuts(environment: Environment, out: TextIO, command: str) -> int:
 
     `command` starts each line and must already be quoted for a command line.
     """
-    try:
-        cfg = configuration.load(environment.config_dir, environment.env)
-    except configuration.ConfigError as e:
-        print(f"fix-in-clipboard: configuration error: {e}", file=environment.stderr)
+    cfg = _load_config_for_terminal(environment)
+    if cfg is None:
         return FAILURE
     bindings = [(f"fix-in-clipboard {name}", f"{command} run {shlex.quote(name)}")
                 for name in cfg.prompts]
@@ -208,6 +201,14 @@ def shortcuts(environment: Environment, out: TextIO, command: str) -> int:
         print(f"  {name:<{width}}  {line}", file=out)
     print(SHORTCUT_NOTES, file=out)
     return OK
+
+
+def _load_config_for_terminal(environment: Environment) -> configuration.Config | None:
+    try:
+        return configuration.load(environment.config_dir, environment.env)
+    except configuration.ConfigError as e:
+        print(f"fix-in-clipboard: configuration error: {e}", file=environment.stderr)
+        return None
 
 
 SHORTCUT_STEPS = """\
@@ -251,10 +252,15 @@ def _load_config(environment: Environment) -> configuration.Config:
         raise _fail("Configuration error", str(e)) from None
 
 
-def _read_text(environment: Environment, max_chars: int) -> str:
+def _read(environment: Environment) -> Text | Empty | Image:
     clip = environment.clipboard.read()
     if isinstance(clip, Unavailable):
         raise _fail("Clipboard unavailable", clip.reason)
+    return clip
+
+
+def _read_text(environment: Environment, max_chars: int) -> str:
+    clip = _read(environment)
     if isinstance(clip, Image):
         raise _refuse("Refused: the clipboard holds an image", "Copy text and try again.")
     if isinstance(clip, Empty) or not clip.text:

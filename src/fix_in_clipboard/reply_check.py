@@ -37,10 +37,14 @@ QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "„": "“", "‚": "‘", "«
 _OPENERS = r"(?:sure|certainly|of course|absolutely|okay|ok|gerne|natürlich|klar|selbstverständlich)"
 
 # A first line that only acknowledges the request, such as "Sure!".
-BARE_PREAMBLE = re.compile(rf"^{_OPENERS}[!.,]?$", re.IGNORECASE)
+BARE_PREAMBLE = re.compile(
+    rf"^{_OPENERS}[!.,]?(?:\s*(?:here you go|here it is|bitte schön|bitteschön|hier bitte)[!.:]?)?$",
+    re.IGNORECASE,
+)
 
 # A first line that announces the text, such as "Here's the corrected text:".
-# Only counts when it ends with a colon.
+# Matched against the first line up to and including its first colon, so a
+# one-line "Here's the corrected text: Fix me." counts too.
 ANNOUNCING_PREAMBLE = re.compile(
     rf"^(?:{_OPENERS}[!.,]?\s*)?"
     r"(?:here(?:'s|’s| is| are)|below is|this is|hier (?:ist|sind|die|der|das)|anbei"
@@ -90,8 +94,6 @@ def _wrapped(original: str, reply: str) -> str | None:
         closing
         and len(reply) >= 2
         and reply.endswith(closing)
-        and closing not in reply[1:-1]
-        and opening not in reply[1:-1]
         and not original.startswith(opening)
     ):
         return "the reply is wrapped in quotes"
@@ -106,12 +108,17 @@ def _fenced(s: str) -> bool:
 def _commentary(original: str, reply: str) -> str | None:
     lines = [line.strip() for line in reply.splitlines() if line.strip()]
     text_lines = [line.strip() for line in original.splitlines() if line.strip()]
+    first, last = lines[0], lines[-1]
+    original_first = text_lines[0] if text_lines else ""
+    announced = first.split(":", 1)[0] + ":" if ":" in first else ""
+    if announced and ANNOUNCING_PREAMBLE.match(announced):
+        # The user's own text may start the same way ("Here is my address: ...").
+        own = original_first.split(":", 1)[0] + ":" if ":" in original_first else original_first
+        if not _alike(announced, own):
+            return "the reply starts with commentary"
     if len(lines) < 2:
         return None
-    first, last = lines[0], lines[-1]
-    if (BARE_PREAMBLE.match(first) or ANNOUNCING_PREAMBLE.match(first)) and not _alike(
-        first, text_lines[0] if text_lines else ""
-    ):
+    if BARE_PREAMBLE.match(first) and not _alike(first, original_first):
         return "the reply starts with commentary"
     if SIGN_OFF.match(last) and not _alike(last, text_lines[-1] if text_lines else ""):
         return "the reply ends with commentary"

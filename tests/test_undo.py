@@ -32,7 +32,7 @@ class UndoTest(unittest.TestCase):
         self.assertEqual(self.ws.clipboard.text, "my text")
         self.assertIn("nothing to undo", self.ws.notifier.text.lower())
 
-    def test_undo_with_nothing_to_restore_is_refused(self) -> None:
+    def test_undo_without_originals_is_refused(self) -> None:
         self.assertEqual(self.undo(), REFUSED)
         self.assertEqual(self.ws.clipboard.writes, [])
         self.assertIn("nothing to undo", self.ws.notifier.text.lower())
@@ -106,6 +106,21 @@ class UndoTest(unittest.TestCase):
 
         self.assertNotIn("my text", self.ws.stderr.getvalue().lower())
         self.assertNotIn("my text", self.ws.notifier.text.lower())
+
+
+class OriginalStoreFailureTest(unittest.TestCase):
+    def test_run_still_succeeds_when_the_original_cannot_be_kept(self) -> None:
+        server = with_server(self, openai_reply("My text."))
+        ws = with_workspace(self, "my text")
+        ws.write_config(openai_config(server.url))
+        ws.runtime_dir.mkdir(mode=0o700)
+        (ws.runtime_dir / "originals.json").mkdir()  # makes the store unwritable
+
+        code = app.run("fix", ws.environment())
+
+        self.assertEqual(code, 0)
+        self.assertEqual(ws.clipboard.text, "My text.")
+        self.assertIn("undo", ws.notifier.text.lower())
 
 
 if __name__ == "__main__":

@@ -47,6 +47,17 @@ class ProviderFailureTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 1.5)
         self.assertIn("did not answer", ws.notifier.text)
 
+    def test_base_url_query_string_is_kept_after_the_path(self) -> None:
+        server = with_server(self, openai_reply("Original text."))
+        ws = with_workspace(self, "original text")
+        ws.write_config(openai_config(server.url + "/openai/deployments/d?api-version=2024-10-21"))
+
+        self.assertEqual(app.run("fix", ws.environment()), 0)
+        self.assertEqual(
+            server.requests[0]["path"],
+            "/openai/deployments/d/chat/completions?api-version=2024-10-21",
+        )
+
     def test_timeout_defaults_to_30_seconds(self) -> None:
         server = with_server(self, openai_reply("ok"))
         ws = with_workspace(self, "x")

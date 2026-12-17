@@ -46,7 +46,7 @@ class OriginalStore:
         except FileNotFoundError:
             return []
         except (OSError, ValueError, KeyError, TypeError):
-            # A damaged store can't be trusted to restore the right text.
+            # A damaged store can't be trusted to put back the right text.
             return []
 
     def _save(self, entries: list[Entry]) -> None:

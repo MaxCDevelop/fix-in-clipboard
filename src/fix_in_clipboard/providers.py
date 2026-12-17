@@ -6,10 +6,12 @@ knows about HTTP.
 
 from __future__ import annotations
 
+import functools
 import json
 import socket
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -56,9 +58,8 @@ def client_for(provider: ProviderConfig) -> Rewrite:
 
     Raises ProviderError when no usable reply arrives.
     """
-    if provider.kind == "anthropic":
-        return lambda i, g, t, timeout: _anthropic(provider, i, g, t, timeout)
-    return lambda i, g, t, timeout: _openai_compatible(provider, i, g, t, timeout)
+    clients = {"openai-compatible": _openai_compatible, "anthropic": _anthropic}
+    return functools.partial(clients[provider.kind], provider)
 
 
 def _openai_compatible(
@@ -76,7 +77,7 @@ def _openai_compatible(
         # Azure OpenAI authenticates API keys with this header instead.
         "api-key": provider.api_key,
     }
-    data = _post(provider.base_url.rstrip("/") + "/chat/completions", body, headers, timeout)
+    data = _post(_endpoint(provider.base_url, "/chat/completions"), body, headers, timeout)
     try:
         choice = data["choices"][0]
         content = choice["message"]["content"]
@@ -101,7 +102,7 @@ def _anthropic(
         "messages": [{"role": "user", "content": user_message(instruction, text)}],
     }
     headers = {"x-api-key": provider.api_key, "anthropic-version": ANTHROPIC_VERSION}
-    data = _post(provider.base_url.rstrip("/") + "/v1/messages", body, headers, timeout)
+    data = _post(_endpoint(provider.base_url, "/v1/messages"), body, headers, timeout)
     try:
         stop_reason = data.get("stop_reason")
         blocks = data["content"]
@@ -113,6 +114,12 @@ def _anthropic(
     if stop_reason == "refusal":
         raise ProviderError("refusal", "the Model declined to rewrite this text")
     return reply
+
+
+def _endpoint(base_url: str, path: str) -> str:
+    """Append `path` to the base URL's path, keeping any query (Azure's ?api-version=)."""
+    parts = urllib.parse.urlsplit(base_url)
+    return urllib.parse.urlunsplit(parts._replace(path=parts.path.rstrip("/") + path))
 
 
 def _post(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float) -> Any:
