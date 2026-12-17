@@ -8,12 +8,14 @@ Clipboard text and replies are never written to stderr or notifications.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, TextIO
+from typing import Iterator, Mapping, TextIO
 
 from fix_in_clipboard import config as configuration
 from fix_in_clipboard.clipboard import Clipboard, Empty, Image, Text, Unavailable
+from fix_in_clipboard.lock import Lock
 from fix_in_clipboard.notifier import Notifier
 from fix_in_clipboard.originals import OriginalStore
 from fix_in_clipboard.providers import GROUND_RULES, ProviderError, client_for
@@ -85,8 +87,17 @@ def _run(prompt_name: str, environment: Environment) -> int:
             "Configuration error",
             f"prompts.{prompt_name}: unknown Prompt (configured: {known})",
         )
-    originals = OriginalStore(_runtime_dir(environment))
+    runtime_dir = _runtime_dir(environment)
+    with _exclusive(runtime_dir):
+        return _run_locked(environment, cfg, instruction, OriginalStore(runtime_dir))
 
+
+def _run_locked(
+    environment: Environment,
+    cfg: configuration.Config,
+    instruction: str,
+    originals: OriginalStore,
+) -> int:
     text = _read_text(environment, cfg.max_chars)
 
     rewrite = client_for(cfg.provider)
@@ -131,8 +142,14 @@ def _undo(environment: Environment) -> int:
         ).notify_on_success
     except configuration.ConfigError:
         notify_on_success = False
-    originals = OriginalStore(_runtime_dir(environment))
+    runtime_dir = _runtime_dir(environment)
+    with _exclusive(runtime_dir):
+        return _undo_locked(environment, OriginalStore(runtime_dir), notify_on_success)
 
+
+def _undo_locked(
+    environment: Environment, originals: OriginalStore, notify_on_success: bool
+) -> int:
     clip = environment.clipboard.read()
     if isinstance(clip, Unavailable):
         raise _fail("Clipboard unavailable", clip.reason)
@@ -149,6 +166,17 @@ def _undo(environment: Environment) -> int:
     if notify_on_success:
         _notify(environment, "Undone", "The clipboard holds the text from before the Run.")
     return OK
+
+
+@contextmanager
+def _exclusive(runtime_dir: Path) -> Iterator[None]:
+    lock = Lock(runtime_dir)
+    if not lock.acquire():
+        raise _refuse("Refused: busy", "Another Run or Undo is still under way.")
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def _runtime_dir(environment: Environment) -> Path:
