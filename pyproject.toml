@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fix-in-clipboard"
+version = "0.1.0"
+description = "Replace the clipboard text with an LLM's rewrite of it, from a GNOME keyboard Shortcut."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# PyGObject (GTK 3) comes from the system: on Ubuntu, python3-gi and gir1.2-gtk-3.0.
+# Install with `pipx install --system-site-packages .` so it can see it.
+dependencies = []
+
+[project.scripts]
+fix-in-clipboard = "fix_in_clipboard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.mypy]
+strict = true
+mypy_path = "src"
