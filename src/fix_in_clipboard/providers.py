@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -86,31 +87,60 @@ def _openai_compatible(
 
 
 def _post(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float) -> Any:
+    """POST JSON and parse the JSON answer, within `timeout` seconds in total.
+
+    urllib's own timeout applies to each socket operation, so a Provider that
+    trickles bytes could run far past it. The request runs on a daemon thread
+    instead; if it isn't done by the deadline, the Run fails and the process
+    exits, which ends the thread.
+    """
     request = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", **headers},
         method="POST",
     )
+    outcome: list[bytes | ProviderError] = []
+
+    def send() -> None:
+        try:
+            outcome.append(_send(request, timeout))
+        except ProviderError as e:
+            outcome.append(e)
+
+    worker = threading.Thread(target=send, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if not outcome:
+        raise _timeout(timeout)
+    result = outcome[0]
+    if isinstance(result, ProviderError):
+        raise result
+    try:
+        return json.loads(result)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ProviderError("malformed", "the Provider sent a reply that is not valid JSON") from None
+
+
+def _send(request: urllib.request.Request, timeout: float) -> bytes:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            raw = response.read()
+            raw: bytes = response.read()
+            return raw
     except urllib.error.HTTPError as e:
         raise _http_error(e.code) from None
     except (TimeoutError, socket.timeout):
-        raise ProviderError("timeout", f"the Provider did not answer within {timeout:g} s") from None
+        raise _timeout(timeout) from None
     except urllib.error.URLError as e:
         if isinstance(e.reason, (TimeoutError, socket.timeout)):
-            raise ProviderError(
-                "timeout", f"the Provider did not answer within {timeout:g} s"
-            ) from None
+            raise _timeout(timeout) from None
         raise ProviderError("unreachable", f"cannot reach the Provider ({e.reason})") from None
-    except (ConnectionError, OSError) as e:
+    except OSError as e:
         raise ProviderError("unreachable", f"cannot reach the Provider ({e})") from None
-    try:
-        return json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        raise ProviderError("malformed", "the Provider sent a reply that is not valid JSON") from None
+
+
+def _timeout(timeout: float) -> ProviderError:
+    return ProviderError("timeout", f"the Provider did not answer within {timeout:g} s")
 
 
 def _http_error(status: int) -> ProviderError:

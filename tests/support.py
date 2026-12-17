@@ -68,6 +68,7 @@ class Reply:
     status: int = 200
     body: Any = None  # dict -> JSON, str/bytes -> raw
     delay: float = 0.0
+    trickle: float = 0.0  # seconds between body bytes
 
 
 @dataclass
@@ -99,7 +100,13 @@ class FakeServer:
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
-                    self.wfile.write(data)
+                    if reply.trickle:
+                        for i in range(len(data)):
+                            self.wfile.write(data[i : i + 1])
+                            self.wfile.flush()
+                            time.sleep(reply.trickle)
+                    else:
+                        self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 

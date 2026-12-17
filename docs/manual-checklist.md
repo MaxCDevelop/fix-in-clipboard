@@ -21,8 +21,7 @@ executable). Have a native Wayland app (GNOME Text Editor) and an Xwayland app
       "clipboard is empty" notification; nothing is sent.
 - [ ] Copy an image (Screenshot tool, "copy to clipboard"), press the Shortcut:
       an "image" notification; the image still pastes afterwards.
-- [ ] Disable Xwayland (`gsettings set org.gnome.mutter experimental-features
-      "['autoclose-xwayland']"` is not enough; use a session with Xwayland
-      turned off), press the Shortcut: a "Clipboard unavailable" notification
-      naming Xwayland; exit code 1.
+- [ ] Simulate no Xwayland from a terminal with `env -u DISPLAY fix-in-clipboard run fix`:
+      a "Clipboard unavailable" notification naming Xwayland; exit code 1;
+      clipboard unchanged. If you can, repeat in a session with Xwayland disabled.
 - [ ] Set `notify_on_success = true`: a successful Run shows "Clipboard ready".
