@@ -15,4 +15,4 @@ See spec: user stories 20, 22, 23; Implementation Decisions: Provider client (`P
 
 ## Comments
 
-- 2026-12-17: Implemented in commit be77d88; acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit 24e2700; acceptance tests pass. Marked resolved.

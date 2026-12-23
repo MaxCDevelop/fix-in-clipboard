@@ -18,4 +18,4 @@ See spec: user stories 2, 5, 21; Implementation Decisions: Reply check, Run sequ
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 7e8dffe; acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit ac462d3; acceptance tests pass. Marked resolved.

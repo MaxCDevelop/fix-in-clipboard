@@ -17,4 +17,4 @@ See ticket 08; ADR 0002 (GTK 3 comes from the system).
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 245b49a on branch `setup-ergonomics`; 72 tests pass. Checked end to end with a real GNOME keyring entry in a clean, Shortcut-like environment. Marked resolved.
+- 2026-12-17: Implemented in commit d2a4ce7 on branch `setup-ergonomics`; 72 tests pass. Checked end to end with a real GNOME keyring entry in a clean, Shortcut-like environment. Marked resolved.

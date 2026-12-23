@@ -15,4 +15,4 @@ See spec: user story 24; Implementation Decisions: Lock.
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 93b523c; acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit 0cfcbaa; acceptance tests pass. Marked resolved.

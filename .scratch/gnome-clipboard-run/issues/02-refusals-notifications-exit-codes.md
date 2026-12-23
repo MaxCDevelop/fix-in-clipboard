@@ -20,4 +20,4 @@ See spec: user stories 8, 17, 18, 19, 25; Implementation Decisions: Notifier, Ru
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 790322f; acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit 4e3c9f3; acceptance tests pass. Marked resolved.

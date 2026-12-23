@@ -16,4 +16,4 @@ See spec: user stories 15, 34–37; Implementation Decisions: Shape (`list`, `sh
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 405fbe8 (review fixes in 443c321); acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit 0b0328a (review fixes in 63c4740); acceptance tests pass. Marked resolved.

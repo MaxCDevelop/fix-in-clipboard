@@ -20,4 +20,4 @@ See spec: `.scratch/gnome-clipboard-run/spec.md` (Implementation Decisions: Shap
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 803ffd6; acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit d3c2ab1; acceptance tests pass. Marked resolved.

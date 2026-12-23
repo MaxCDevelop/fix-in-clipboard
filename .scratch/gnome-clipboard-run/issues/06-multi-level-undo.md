@@ -21,4 +21,4 @@ See spec: user stories 26–32; Implementation Decisions: Original store, Run se
 
 ## Comments
 
-- 2026-12-17: Implemented in commit 29710c8; acceptance tests pass. Marked resolved.
+- 2026-12-17: Implemented in commit 999d510; acceptance tests pass. Marked resolved.
